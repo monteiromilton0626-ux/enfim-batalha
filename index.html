@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="pt-AO">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="ENFIM - Batalha de palavras difíceis em português, com níveis e recompensas em Kwanzas.">
+<title>ENFIM v2 - Batalha de Palavras</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b0f0b">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  }
+</script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    min-height: 100vh;
+    background: #0b0f0b;
+    color: #39ff14;
+    font-family: "Courier New", Courier, monospace;
+    text-align: center;
+  }
+  h1 { font-size: 26px; margin: 8px 0 4px; letter-spacing: 3px; }
+  .sub { font-size: 14px; color: #2aa00e; margin: 0 0 14px; }
+  .painel {
+    border: 2px solid #39ff14;
+    padding: 14px;
+    margin: 12px auto;
+    max-width: 440px;
+    background: #101810;
+  }
+  .linha { display: flex; justify-content: space-between; font-size: 15px; margin: 4px 0; }
+  .palavra { font-size: 30px; font-weight: bold; margin: 18px 0; word-wrap: break-word; color: #fff; }
+  .msg { min-height: 24px; font-size: 16px; margin: 10px 0; }
+  .ok { color: #39ff14; }
+  .erro { color: #ff4d4d; }
+  .aviso { color: #ffd700; }
+  .oculto { display: none !important; }
+  input {
+    width: 100%;
+    max-width: 400px;
+    padding: 12px;
+    font-size: 18px;
+    font-family: inherit;
+    background: #000;
+    color: #39ff14;
+    border: 2px solid #39ff14;
+    outline: none;
+    text-align: center;
+  }
+  button {
+    width: 100%;
+    max-width: 400px;
+    padding: 12px;
+    margin: 6px auto;
+    display: block;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: bold;
+    background: #000;
+    color: #39ff14;
+    border: 2px solid #39ff14;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #39ff14; color: #000; }
+  button:disabled { color: #225522; border-color: #225522; cursor: not-allowed; }
+  .nivel {
+    text-align: left;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .nivel small { color: #2aa00e; }
+  .bloqueado { color: #555 !important; border-color: #333 !important; }
+  .timer-barra { height: 8px; background: #000; border: 1px solid #39ff14; margin: 8px auto; max-width: 400px; }
+  .timer-preench { height: 100%; background: #39ff14; width: 100%; transition: width 1s linear; }
+  .cursor::after { content: "_"; animation: pisca 1s steps(2, start) infinite; }
+  @keyframes pisca { to { visibility: hidden; } }
+</style>
+</head>
+<body>
+
+<h1>ENFIM</h1>
+<p class="sub">&gt; batalha de palavras difíceis_</p>
+
+<!-- ============ MENU ============ -->
+<div id="tela-menu">
+  <div class="painel">
+    <div class="linha"><span>SALDO:</span><span id="saldo-menu">Kz 0</span></div>
+    <div class="linha"><span>VITÓRIAS:</span><span id="vitorias-menu">0</span></div>
+  </div>
+  <div class="painel" id="lista-niveis"></div>
+  <p class="msg aviso" id="msg-menu"></p>
+  <button onclick="resetarProgresso()">[ APAGAR PROGRESSO ]</button>
+</div>
+
+<!-- ============ JOGO ============ -->
+<div id="tela-jogo" class="oculto">
+  <div class="painel">
+    <div class="linha"><span id="info-nivel">NÍVEL</span><span id="info-progresso">0/10</span></div>
+    <div class="linha"><span>ACERTOS:</span><span id="info-acertos">0</span></div>
+    <div class="timer-barra"><div class="timer-preench" id="barra"></div></div>
+    <div class="linha"><span>TEMPO:</span><span id="info-tempo">--</span></div>
+  </div>
+
+  <div class="painel">
+    <div class="palavra cursor" id="palavra">---</div>
+    <input type="text" id="resposta" placeholder="escreve o significado" autocomplete="off" disabled>
+    <div class="msg" id="msg-jogo"></div>
+  </div>
+
+  <button id="btn-responder" onclick="responder()" disabled>[ RESPONDER ]</button>
+  <button id="btn-ver" onclick="verResposta()" disabled>[ VER RESPOSTA ]</button>
+  <button id="btn-sair" onclick="sairDoNivel()">[ SAIR ]</button>
+</div>
+
+<!-- ============ RESULTADO ============ -->
+<div id="tela-resultado" class="oculto">
+  <div class="painel">
+    <div class="palavra" id="titulo-resultado">---</div>
+    <div class="msg" id="estrelas"></div>
+    <div class="linha"><span>ACERTOS:</span><span id="res-acertos">0/10</span></div>
+    <div class="linha"><span>GANHOU:</span><span id="res-ganho">Kz 0</span></div>
+    <div class="linha"><span>SALDO TOTAL:</span><span id="res-saldo">Kz 0</span></div>
+    <p class="msg" id="res-vencedor"></p>
+  </div>
+  <button onclick="voltarMenu()">[ VOLTAR AO MENU ]</button>
+</div>
+
+<script>
+// ---------- BASE DE PALAVRAS (p = palavra, s = significado, e = exemplo) ----------
+const palavras = [
+  {p:"Prolixo", s:"Que fala muito", e:"És tão prolixo."},
+  {p:"Inefável", s:"Não se consegue explicar", e:"Alegria inefável."},
+  {p:"Peremptório", s:"Decisivo, sem discussão", e:"Resposta peremptória."},
+  {p:"Eloquência", s:"Falar muito bem", e:"Que eloquência!"},
+  {p:"Refutar", s:"Provar que está errado", e:"Refuto o teu enfim."},
+  {p:"Veemente", s:"Com muita força", e:"Defesa veemente."},
+  {p:"Perspicaz", s:"Esperto, percebe rápido", e:"És perspicaz."},
+  {p:"Taciturno", s:"Calado", e:"Hoje estás taciturno."},
+  {p:"Fugaz", s:"Passa depressa", e:"Momento fugaz."},
+  {p:"Idiossincrasia", s:"Mania própria de cada um", e:"A tua idiossincrasia é dizer enfim."},
+  {p:"Deveras", s:"Verdadeiramente", e:"És deveras simpática."},
+  {p:"Interminável", s:"Sem fim", e:"Conversa interminável."},
+  {p:"Procrastinar", s:"Deixar para depois", e:"Para de procrastinar."},
+  {p:"Sagaz", s:"Esperto, astuto", e:"Resposta sagaz."},
+  {p:"Lacónico", s:"Fala pouco mas diz tudo", e:"Foi lacónico: enfim."},
+  {p:"Alvíssaras", s:"Boa notícia", e:"Alvíssaras! Ganhei!"},
+  {p:"Âmago", s:"O centro, o essencial", e:"No âmago da questão."},
+  {p:"Apanágio", s:"Característica própria", e:"É apanágio teu."},
+  {p:"Ardiloso", s:"Esperto para enganar", e:"Plano ardiloso."},
+  {p:"Beligerante", s:"Que gosta de brigar", e:"Estás beligerante hoje."},
+  {p:"Candura", s:"Inocência, pureza", e:"Que candura!"},
+  {p:"Celeridade", s:"Rapidez", e:"Com celeridade!"},
+  {p:"Condescendente", s:"Que trata os outros como inferiores", e:"Não sejas condescendente."},
+  {p:"Contumaz", s:"Teimoso, persistente no erro", e:"És contumaz."},
+  {p:"Deleite", s:"Prazer grande", e:"Que deleite conversar."},
+  {p:"Desidioso", s:"Preguiçoso", e:"Para de ser desidioso."},
+  {p:"Efémero", s:"Dura pouco", e:"Fama efémera."},
+  {p:"Elucidar", s:"Esclarecer", e:"Elucida-me isso."},
+  {p:"Embevecido", s:"Encantado", e:"Fiquei embevecido."},
+  {p:"Enlevo", s:"Encanto", e:"Que enlevo!"},
+  {p:"Epítome", s:"Resumo perfeito", e:"És o epítome do enfim."},
+  {p:"Equânime", s:"Justo, calmo", e:"Sê equânime."},
+  {p:"Escárnio", s:"Gozo, zombaria", e:"Não me olhes com escárnio."},
+  {p:"Esdrúxulo", s:"Estranho, fora do normal", e:"Palavra esdrúxula."},
+  {p:"Estóico", s:"Aguenta tudo sem reclamar", e:"Foste estóico."},
+  {p:"Exímio", s:"Excelente, perfeito", e:"Jogador exímio."},
+  {p:"Fútil", s:"Sem importância", e:"Discussão fútil."},
+  {p:"Heterogéneo", s:"Diferente, misturado", e:"Grupo heterogéneo."},
+  {p:"Iconoclasta", s:"Que desafia as regras", e:"És iconoclasta."},
+  {p:"Impetuoso", s:"Age sem pensar", e:"Foste impetuoso."},
+  {p:"Inócuo", s:"Sem efeito, inofensivo", e:"Comentário inócuo."},
+  {p:"Insípido", s:"Sem graça", e:"Conversa insípida."},
+  {p:"Intempestivo", s:"Fora de hora", e:"Comentário intempestivo."},
+  {p:"Irascível", s:"Que se zanga facilmente", e:"Não sejas irascível."},
+  {p:"Jocoso", s:"Engraçado, brincalhão", e:"Comentário jocoso."},
+  {p:"Lânguido", s:"Sem força, mole", e:"Olhar lânguido."},
+  {p:"Lascivo", s:"Sensual", e:"Olhar lascivo."},
+  {p:"Loquaz", s:"Que fala muito", e:"És loquaz."},
+  {p:"Magnânimo", s:"Generoso", e:"Gesto magnânimo."},
+  {p:"Melífluo", s:"Doce ao ouvido", e:"Voz melíflua."},
+  {p:"Meretrício", s:"Falso, fingido", e:"Elogio de meretrício."},
+  {p:"Meticuloso", s:"Muito cuidadoso", e:"Trabalho meticuloso."},
+  {p:"Modorrento", s:"Aborrecido, sonolento", e:"Aula modorrenta."},
+  {p:"Nefasto", s:"Muito mau", e:"Dia nefasto."},
+  {p:"Neófito", s:"Principiante", e:"Sou neófito nisto."},
+  {p:"Obnubilado", s:"Confuso, sem perceber", e:"Fiquei obnubilado."},
+  {p:"Obstinado", s:"Teimoso", e:"És obstinado."},
+  {p:"Ostensivo", s:"Que se mostra à vista", e:"Polícia ostensiva."},
+  {p:"Pândego", s:"Brincalhão, divertido", e:"És pândego."},
+  {p:"Parcimónia", s:"Poupança, moderação", e:"Com parcimónia."},
+  {p:"Pecuniário", s:"Relativo a dinheiro", e:"Problema pecuniário."},
+  {p:"Pérfido", s:"Traiçoeiro", e:"Ato pérfido."},
+  {p:"Pernicioso", s:"Prejudicial", e:"Hábito pernicioso."},
+  {p:"Petulante", s:"Atrevido", e:"És petulante."},
+  {p:"Placidez", s:"Calma", e:"Que placidez!"},
+  {p:"Plangente", s:"Triste, que chora", e:"Voz plangente."},
+  {p:"Preâmbulo", s:"Introdução", e:"Sem preâmbulo: enfim."},
+  {p:"Probo", s:"Honesto", e:"Homem probo."},
+  {p:"Prodigalidade", s:"Gastar muito", e:"Que prodigalidade!"},
+  {p:"Pródigo", s:"Que gasta muito", e:"Filho pródigo."},
+  {p:"Pueril", s:"Infantil", e:"Briga pueril."},
+  {p:"Pungente", s:"Que dói, comovente", e:"História pungente."},
+  {p:"Quimera", s:"Sonho impossível", e:"Isso é quimera."},
+  {p:"Recôndito", s:"Escondido", e:"Lugar recôndito."},
+  {p:"Reticente", s:"Que hesita em falar", e:"Ficou reticente."},
+  {p:"Sarcástico", s:"Irónico, gozão", e:"Comentário sarcástico."},
+  {p:"Sibilino", s:"Misterioso, enigmático", e:"Sorriso sibilino."},
+  {p:"Soturno", s:"Triste, escuro", e:"Dia soturno."},
+  {p:"Suplício", s:"Sofrimento", e:"Que suplício!"},
+  {p:"Tácito", s:"Subentendido, sem ser dito", e:"Acordo tácito."},
+  {p:"Tergiversar", s:"Fugir do assunto", e:"Para de tergiversar."},
+  {p:"Torvo", s:"Mau, ameaçador", e:"Olhar torvo."},
+  {p:"Ufanista", s:"Orgulhoso em excesso", e:"És ufanista."},
+  {p:"Umbroso", s:"Com sombra", e:"Lugar umbroso."},
+  {p:"Venal", s:"Que se vende por dinheiro", e:"Político venal."},
+  {p:"Verboso", s:"Que fala muito", e:"Discurso verboso."},
+  {p:"Vernáculo", s:"Língua própria de um povo", e:"Português vernáculo."},
+  {p:"Versátil", s:"Faz tudo bem", e:"És versátil."},
+  {p:"Vilipendiar", s:"Desprezar", e:"Não me vilipendies."},
+  {p:"Voraz", s:"Que come muito", e:"Fome voraz."},
+  {p:"Xenofobia", s:"Ódio ou medo de estrangeiros", e:"Xenofobia é inaceitável."},
+  {p:"Zelo", s:"Cuidado, dedicação", e:"Com zelo."},
+  {p:"Zombeteiro", s:"Que goza", e:"És zombeteiro."},
+  {p:"Acrimónia", s:"Amargura", e:"Fala com acrimónia."},
+  {p:"Altruísta", s:"Pensa nos outros", e:"És altruísta."},
+  {p:"Ambiguidade", s:"Duplo sentido", e:"Que ambiguidade!"},
+  {p:"Anacrónico", s:"Fora do seu tempo", e:"Ideia anacrónica."},
+  {p:"Apoteose", s:"Momento máximo", e:"Foi a apoteose!"},
+  {p:"Assaz", s:"Bastante", e:"Estou assaz cansado."},
+  {p:"Austero", s:"Sério, rígido", e:"Professor austero."}
+];
+
+// ---------- NÍVEIS ----------
+// Os níveis dividem as palavras por tamanho (as mais curtas no Fácil, as mais longas no Impossível).
+// Assim cada nível tem palavras suficientes. Podes marcar a dificuldade à mão no campo "nivel" de cada palavra.
+const NIVEIS = [
+  { nome: "FÁCIL",               tempo: 25, recompensa: 20  },
+  { nome: "MÉDIO",               tempo: 20, recompensa: 40  },
+  { nome: "DIFÍCIL",             tempo: 15, recompensa: 60  },
+  { nome: "EXTREMAMENTE DIFÍCIL",tempo: 12, recompensa: 100 },
+  { nome: "IMPOSSÍVEL",          tempo: 8,  recompensa: 200 }
+];
+const PALAVRAS_POR_NIVEL = 10;
+const MINIMO_PARA_PASSAR = 6;
+
+const ordenadas = [...palavras].sort((a, b) => a.p.length - b.p.length || a.p.localeCompare(b.p));
+const tamanhoGrupo = Math.ceil(ordenadas.length / NIVEIS.length);
+NIVEIS.forEach((n, i) => {
+  n.palavras = ordenadas.slice(i * tamanhoGrupo, (i + 1) * tamanhoGrupo);
+});
+
+// ---------- ESTADO (fica em memória; ver nota no fim) ----------
+let saldo = 0;
+let vitorias = 0;
+let desbloqueados = 1;          // quantos níveis estão abertos
+let nivelAtual = 0;
+let fila = [];
+let rodada = 0;                 // palavras já jogadas no nível
+let acertos = 0;
+let palavraAtual = null;
+let ativa = false;
+let tempo = 0;
+let timer = null;
+
+const $ = id => document.getElementById(id);
+
+// ---------- VERIFICAÇÃO DA RESPOSTA ----------
+const STOPWORDS = ["que","para","com","sem","uma","algo","quem","sobre","muito","mais","isso","essa","esse","pelo","pela","dos","das","por","tem","ser","ter","fica","fazer","ato","coisa"];
+
+function normalizar(t) {
+  return t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+// Aceita a resposta se partilhar uma palavra importante com o significado correto
+// (ex.: "pouca duração" aceita "Dura pouco"). Não é perfeito: é uma verificação aproximada.
+function respostaCorreta(resposta, significado) {
+  const r = normalizar(resposta);
+  if (r.length < 3) return false;
+  if (r === normalizar(significado)) return true;
+
+  const palavrasResp = r.split(" ").filter(w => w.length >= 3);
+  const chaves = normalizar(significado).split(" ")
+                  .filter(w => w.length >= 4 && !STOPWORDS.includes(w));
+
+  return palavrasResp.some(pr =>
+    chaves.some(ch => pr.length >= 4 &&
+      (ch.startsWith(pr.slice(0, 5)) || pr.startsWith(ch.slice(0, 5))))
+  );
+}
+
+// ---------- ECRÃS ----------
+function mostrarTela(id) {
+  ["tela-menu", "tela-jogo", "tela-resultado"].forEach(t => $(t).classList.add("oculto"));
+  $(id).classList.remove("oculto");
+}
+
+function formatarKz(v) { return "Kz " + v; }
+
+function montarMenu() {
+  $("saldo-menu").innerText = formatarKz(saldo);
+  $("vitorias-menu").innerText = vitorias;
+  const lista = $("lista-niveis");
+  lista.innerHTML = "";
+  NIVEIS.forEach((n, i) => {
+    const aberto = i < desbloqueados;
+    const linha = document.createElement("button");
+    linha.className = "nivel" + (aberto ? "" : " bloqueado");
+    linha.disabled = !aberto;
+    linha.innerHTML = `<span>${i + 1}. ${n.nome}</span><small>${aberto ? formatarKz(n.recompensa) : "BLOQUEADO"}</small>`;
+    linha.onclick = () => iniciarNivel(i);
+    lista.appendChild(linha);
+  });
+}
+
+// ---------- JOGO ----------
+function iniciarNivel(i) {
+  nivelAtual = i;
+  rodada = 0;
+  acertos = 0;
+  fila = NIVEIS[i].palavras.map((_, k) => k).sort(() => Math.random() - 0.5);
+  $("info-nivel").innerText = NIVEIS[i].nome;
+  $("msg-menu").innerText = "";
+  mostrarTela("tela-jogo");
+  proximaPalavra();
+}
+
+function proximaPalavra() {
+  if (rodada >= PALAVRAS_POR_NIVEL || fila.length === 0) {
+    terminarNivel();
+    return;
+  }
+  palavraAtual = NIVEIS[nivelAtual].palavras[fila.pop()];
+  rodada++;
+  ativa = true;
+
+  $("palavra").innerText = palavraAtual.p;
+  $("info-progresso").innerText = rodada + "/" + PALAVRAS_POR_NIVEL;
+  $("info-acertos").innerText = acertos;
+  $("resposta").value = "";
+  $("resposta").disabled = false;
+  $("resposta").focus();
+  $("msg-jogo").innerText = "";
+  $("msg-jogo").className = "msg";
+  $("btn-responder").disabled = false;
+  $("btn-ver").disabled = false;
+
+  iniciarTimer();
+}
+
+function iniciarTimer() {
+  clearInterval(timer);
+  const total = NIVEIS[nivelAtual].tempo;
+  tempo = total;
+  $("barra").style.transition = "none";
+  $("barra").style.width = "100%";
+  void $("barra").offsetWidth;
+  $("barra").style.transition = "width 1s linear";
+  atualizarTempo(total);
+
+  timer = setInterval(() => {
+    tempo--;
+    $("barra").style.width = (tempo / total * 100) + "%";
+    atualizarTempo(tempo);
+    if (tempo <= 0) tempoEsgotado();
+  }, 1000);
+}
+
+function atualizarTempo(t) { $("info-tempo").innerText = t + "s"; }
+
+function pararTimer() { clearInterval(timer); timer = null; }
+
+function responder() {
+  if (!ativa) return;
+  const texto = $("resposta").value;
+  if (normalizar(texto).length < 3) {
+    $("msg-jogo").innerText = "Escreve um significado um pouco maior.";
+    $("msg-jogo").className = "msg aviso";
+    return;
+  }
+  pararTimer();
+  const certo = respostaCorreta(texto, palavraAtual.s);
+  if (certo) {
+    acertos++;
+    const frases = ["VENCESTE ESTA!", "GANHASTE! Perspicaz.", "Boa! Sabes o significado."];
+    mostrarFeedback(frases[Math.floor(Math.random() * frases.length)], "ok");
+  } else {
+    mostrarFeedback("ERRADO. Significado: " + palavraAtual.s, "erro");
+  }
+  mostrarExemplo();
+  fimDaPalavra();
+}
+
+function verResposta() {
+  if (!ativa) return;
+  pararTimer();
+  mostrarFeedback("Significado: " + palavraAtual.s, "aviso");
+  mostrarExemplo();
+  fimDaPalavra();
+}
+
+function tempoEsgotado() {
+  pararTimer();
+  mostrarFeedback("TEMPO ESGOTADO. Significado: " + palavraAtual.s, "erro");
+  mostrarExemplo();
+  fimDaPalavra();
+}
+
+function mostrarFeedback(texto, classe) {
+  $("msg-jogo").innerText = texto;
+  $("msg-jogo").className = "msg " + classe;
+}
+
+function mostrarExemplo() {
+  $("msg-jogo").innerText += "\nExemplo: " + palavraAtual.e;
+}
+
+function fimDaPalavra() {
+  ativa = false;
+  $("resposta").disabled = true;
+  $("btn-responder").disabled = true;
+  $("btn-ver").disabled = true;
+  $("info-acertos").innerText = acertos;
+  // pausa curta para ler o resultado, depois segue
+  setTimeout(proximaPalavra, 2200);
+}
+
+function sairDoNivel() {
+  pararTimer();
+  ativa = false;
+  voltarMenu();
+}
+
+// ---------- RESULTADO ----------
+function terminarNivel() {
+  pararTimer();
+  ativa = false;
+  const nivel = NIVEIS[nivelAtual];
+  const passou = acertos >= MINIMO_PARA_PASSAR;
+  const estrelas = acertos === PALAVRAS_POR_NIVEL ? 3 : acertos >= 8 ? 2 : passou ? 1 : 0;
+  const ganho = passou ? nivel.recompensa : 0;
+
+  saldo += ganho;
+
+  if (passou) {
+    if (nivelAtual + 1 >= desbloqueados && nivelAtual + 1 < NIVEIS.length) desbloqueados = nivelAtual + 2;
+  }
+
+  const ultimo = nivelAtual === NIVEIS.length - 1;
+  const venceu = passou && ultimo;
+  if (venceu) vitorias++;
+
+  $("titulo-resultado").innerText = passou ? (venceu ? "VENCEDOR!" : "NÍVEL CONCLUÍDO") : "PERDESTE";
+  $("titulo-resultado").className = "palavra " + (passou ? "ok" : "erro");
+  $("estrelas").innerText = "★".repeat(estrelas) + "☆".repeat(3 - estrelas);
+  $("res-acertos").innerText = acertos + "/" + PALAVRAS_POR_NIVEL;
+  $("res-ganho").innerText = formatarKz(ganho);
+  $("res-saldo").innerText = formatarKz(saldo);
+  $("res-vencedor").innerText = venceu
+    ? "Terminaste todos os níveis. Venceste o ENFIM!"
+    : passou
+      ? "Próximo nível desbloqueado."
+      : "Precisas de " + MINIMO_PARA_PASSAR + " acertos para passar. Tenta outra vez.";
+
+  mostrarTela("tela-resultado");
+  guardarProgresso();
+}
+
+function voltarMenu() {
+  mostrarTela("tela-menu");
+  montarMenu();
+}
+
+// ---------- GUARDAR PROGRESSO ----------
+// Usa localStorage: o progresso fica guardado no próprio telemóvel/navegador,
+// mesmo que feches a página ou a app.
+const CHAVE_SAVE = "enfim_v2_progresso";
+let resetPendente = false;
+
+function guardarProgresso() {
+  try {
+    localStorage.setItem(CHAVE_SAVE, JSON.stringify({ saldo, vitorias, desbloqueados }));
+  } catch (e) {
+    // armazenamento indisponível: o jogo continua a funcionar, só não guarda
+  }
+}
+
+function carregarProgresso() {
+  try {
+    const dados = JSON.parse(localStorage.getItem(CHAVE_SAVE));
+    if (dados) {
+      saldo = Number(dados.saldo) || 0;
+      vitorias = Number(dados.vitorias) || 0;
+      desbloqueados = Math.min(Math.max(Number(dados.desbloqueados) || 1, 1), NIVEIS.length);
+    }
+  } catch (e) {
+    // dados corrompidos: começa do zero
+  }
+}
+
+function resetarProgresso() {
+  // Dois toques para evitar apagar por engano
+  if (!resetPendente) {
+    resetPendente = true;
+    $("msg-menu").innerText = "Carrega outra vez para apagar o progresso.";
+    return;
+  }
+  resetPendente = false;
+  saldo = 0;
+  vitorias = 0;
+  desbloqueados = 1;
+  try { localStorage.removeItem(CHAVE_SAVE); } catch (e) {}
+  $("msg-menu").innerText = "Progresso apagado.";
+  montarMenu();
+}
+
+// ---------- INÍCIO ----------
+$("resposta").addEventListener("keydown", e => { if (e.key === "Enter") responder(); });
+
+carregarProgresso();
+window.addEventListener("pagehide", guardarProgresso);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") guardarProgresso();
+});
+montarMenu();
+
+/*
+  NOTAS PARA O MILTON:
+  - Saldo, vitórias e níveis desbloqueados estão só em memória: se fechares a página, perdem-se.
+    Na app final pode guardar-se com localStorage (no telemóvel funciona bem).
+  - Para ajustar uma palavra ao nível certo, muda a ordem na lista ou cria um campo "nivel" próprio.
+  - As recompensas estão em NIVEIS (campo recompensa). Tudo em Kwanzas.
+*/
+</script>
+</body>
+</html>
